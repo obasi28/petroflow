@@ -2,7 +2,7 @@ import {
   LayoutDashboard,
   Droplets,
   FolderKanban,
-  BarChart3,
+  FlaskConical,
   Settings,
   type LucideIcon,
 } from "lucide-react";
@@ -37,9 +37,9 @@ export const mainNavItems: NavItem[] = [
     icon: Droplets,
   },
   {
-    title: "Multi-Well Analysis",
-    href: "/analysis",
-    icon: BarChart3,
+    title: "Workspace",
+    href: "/workspace",
+    icon: FlaskConical,
   },
 ];
 

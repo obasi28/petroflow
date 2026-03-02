@@ -1,0 +1,2 @@
+reservoir_type,drive_mechanism,formation,area_acres,porosity,permeability,net_pay,net_to_gross,rock_compressibility,initial_pressure,bubble_point,reservoir_temp,api_gravity,gas_gravity,salinity,sw,bo,rs,oil_viscosity,water_viscosity,ooip_mmstb,ogip_bcf
+tight_sand,solution_gas,Wolfcamp A,2560,0.072,0.0038,148,0.68,3.6e-6,4850,2870,186,38.2,0.715,128000,0.31,1.342,685,0.82,0.34,42.5,78.3

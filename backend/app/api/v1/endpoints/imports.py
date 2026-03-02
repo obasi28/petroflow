@@ -679,3 +679,197 @@ async def upload_bulk_production(
         "per_well_summary": per_well_summary,
         "errors": errors[:20],
     })
+
+
+# ---------------------------------------------------------------------------
+# Reservoir / field properties import (project-level)
+# ---------------------------------------------------------------------------
+
+RESERVOIR_PROP_ALIASES: dict[str, list[str]] = {
+    "reservoir_type": ["reservoir_type", "reservoir type", "res_type", "rock_type", "lithology"],
+    "drive_mechanism": ["drive_mechanism", "drive mechanism", "drive", "recovery_mechanism"],
+    "formation_name": ["formation_name", "formation", "zone", "reservoir_name", "reservoir"],
+    "area_acres": ["area_acres", "area", "acreage", "field_area"],
+    "discovery_date": ["discovery_date", "discovery date", "discovered"],
+    "porosity": ["porosity", "phi", "por"],
+    "permeability": ["permeability", "perm", "k"],
+    "net_pay": ["net_pay", "net pay", "h", "thickness", "net_thickness"],
+    "net_to_gross": ["net_to_gross", "net to gross", "ntg", "n/g"],
+    "rock_compressibility": ["rock_compressibility", "rock compressibility", "cf", "cr", "rock_comp"],
+    "initial_pressure": ["initial_pressure", "initial pressure", "pi", "p_initial", "reservoir_pressure"],
+    "bubble_point_pressure": ["bubble_point_pressure", "bubble point", "pb", "bubble_point", "bp"],
+    "reservoir_temp": ["reservoir_temp", "reservoir temperature", "temperature", "temp", "t_res", "tres"],
+    "oil_gravity_api": ["oil_gravity_api", "api gravity", "api_gravity", "oil_api", "oil gravity"],
+    "gas_gravity": ["gas_gravity", "gas gravity", "gamma_g", "sg_gas", "gas_sg"],
+    "water_salinity": ["water_salinity", "salinity", "tds", "water_tds"],
+    "initial_water_saturation": ["initial_water_saturation", "water saturation", "sw", "swi", "s_wi"],
+    "oil_fvf": ["oil_fvf", "bo", "fvf", "oil_formation_volume_factor", "formation volume factor"],
+    "solution_gor": ["solution_gor", "rs", "rsi", "solution gor", "gor_initial", "gas_oil_ratio"],
+    "oil_viscosity": ["oil_viscosity", "oil viscosity", "mu_o", "muo", "viscosity_oil"],
+    "water_viscosity": ["water_viscosity", "water viscosity", "mu_w", "muw", "viscosity_water"],
+    "ooip_mmstb": ["ooip_mmstb", "ooip", "oil_in_place", "stoiip"],
+    "ogip_bcf": ["ogip_bcf", "ogip", "gas_in_place", "giip"],
+}
+
+RESERVOIR_FLOAT_FIELDS = {
+    "area_acres", "porosity", "permeability", "net_pay", "net_to_gross",
+    "rock_compressibility", "initial_pressure", "bubble_point_pressure",
+    "reservoir_temp", "oil_gravity_api", "gas_gravity", "water_salinity",
+    "initial_water_saturation", "oil_fvf", "solution_gor", "oil_viscosity",
+    "water_viscosity", "ooip_mmstb", "ogip_bcf",
+}
+
+RESERVOIR_STRING_FIELDS = {"reservoir_type", "drive_mechanism", "formation_name"}
+RESERVOIR_DATE_FIELDS = {"discovery_date"}
+
+
+def _auto_detect_reservoir_columns(columns: list[str]) -> dict[str, str]:
+    """Map CSV column headers to reservoir property names."""
+    mapping: dict[str, str] = {}
+    lower_cols = {c.strip().lower(): c for c in columns}
+
+    for prop, aliases in RESERVOIR_PROP_ALIASES.items():
+        for alias in aliases:
+            if alias.lower() in lower_cols:
+                mapping[prop] = lower_cols[alias.lower()]
+                break
+    return mapping
+
+
+@router.post("/reservoir-properties/upload")
+async def upload_reservoir_properties(
+    file: UploadFile = File(...),
+    project_id: str = Form(...),
+    execute: bool = Form(False),
+    column_mapping: str | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    """Import reservoir / field properties from CSV into a project."""
+    import pandas as pd
+
+    # Validate project
+    try:
+        project_uuid = uuid.UUID(project_id)
+    except ValueError:
+        raise ValidationException("Invalid project_id format", field="project_id")
+
+    proj_result = await db.execute(
+        select(Project).where(
+            Project.id == project_uuid,
+            Project.team_id == current_user.team_id,
+        )
+    )
+    project = proj_result.scalar_one_or_none()
+    if not project:
+        raise ValidationException("Project not found", field="project_id")
+
+    # Parse file
+    content = await file.read()
+    filename = (file.filename or "unknown").lower()
+
+    if filename.endswith(".csv"):
+        file_type = "csv"
+        columns, preview = parse_csv(content)
+    elif filename.endswith((".xlsx", ".xls")):
+        file_type = "xlsx"
+        columns, preview = parse_excel(content)
+    else:
+        raise ValidationException("Unsupported file type. Use CSV or Excel.", field="file")
+
+    suggested_mapping = _auto_detect_reservoir_columns(columns)
+
+    # Preview mode
+    if not execute:
+        return success_response({
+            "file_name": filename,
+            "file_type": file_type,
+            "file_size": len(content),
+            "columns": columns,
+            "preview": preview,
+            "suggested_mapping": suggested_mapping,
+        })
+
+    # Execute mode — parse mapping
+    if column_mapping:
+        try:
+            raw_mapping = json.loads(column_mapping)
+            if not isinstance(raw_mapping, dict):
+                raise ValueError("column_mapping must be a JSON object")
+        except (json.JSONDecodeError, ValueError):
+            raise ValidationException("Invalid column_mapping JSON", field="column_mapping")
+
+        # Normalise: resolve aliases to canonical property names
+        mapping: dict[str, str] = {}
+        for prop, aliases in RESERVOIR_PROP_ALIASES.items():
+            for key in [prop] + aliases:
+                val = raw_mapping.get(key)
+                if isinstance(val, str) and val.strip():
+                    mapping[prop] = val
+                    break
+    else:
+        mapping = suggested_mapping
+
+    if not mapping:
+        raise ValidationException("No reservoir property columns could be mapped", field="column_mapping")
+
+    # Read first data row
+    from io import BytesIO
+    if file_type == "csv":
+        df = pd.read_csv(BytesIO(content), nrows=5)
+    else:
+        df = pd.read_excel(BytesIO(content), nrows=5)
+
+    if df.empty:
+        raise ValidationException("File contains no data rows")
+
+    row = df.iloc[0]
+    updated_fields: dict[str, object] = {}
+    errors: list[str] = []
+
+    for prop, csv_col in mapping.items():
+        if csv_col not in df.columns:
+            errors.append(f"Column '{csv_col}' not found in file")
+            continue
+
+        raw_value = row[csv_col]
+        if pd.isna(raw_value):
+            continue
+
+        raw_str = str(raw_value).strip()
+        if _is_placeholder_text(raw_str):
+            continue
+
+        try:
+            if prop in RESERVOIR_FLOAT_FIELDS:
+                updated_fields[prop] = float(raw_str)
+            elif prop in RESERVOIR_DATE_FIELDS:
+                updated_fields[prop] = pd.to_datetime(raw_str).date()
+            else:
+                updated_fields[prop] = raw_str
+        except (ValueError, TypeError) as exc:
+            errors.append(f"Could not parse '{csv_col}' value '{raw_str}': {exc}")
+
+    if not updated_fields:
+        raise ValidationException(
+            "No valid reservoir properties could be extracted from the file"
+        )
+
+    # Apply to project
+    for field, value in updated_fields.items():
+        setattr(project, field, value)
+
+    try:
+        await db.flush()
+        await db.refresh(project)
+    except SQLAlchemyError as exc:
+        raise ValidationException(f"Database error: {exc}")
+
+    return success_response({
+        "file_name": filename,
+        "project_id": str(project.id),
+        "project_name": project.name,
+        "properties_updated": len(updated_fields),
+        "fields": list(updated_fields.keys()),
+        "errors": errors,
+    })

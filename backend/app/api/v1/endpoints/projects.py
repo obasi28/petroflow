@@ -25,17 +25,48 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-class ProjectCreate(BaseModel):
+class _ReservoirFieldsMixin(BaseModel):
+    """Shared reservoir / field property fields for create, update, and response."""
+    # Field / Reservoir Classification
+    reservoir_type: str | None = None
+    drive_mechanism: str | None = None
+    formation_name: str | None = None
+    area_acres: float | None = None
+    discovery_date: date | None = None
+    # Rock Properties
+    porosity: float | None = None
+    permeability: float | None = None
+    net_pay: float | None = None
+    net_to_gross: float | None = None
+    rock_compressibility: float | None = None
+    # Fluid Properties
+    initial_pressure: float | None = None
+    bubble_point_pressure: float | None = None
+    reservoir_temp: float | None = None
+    oil_gravity_api: float | None = None
+    gas_gravity: float | None = None
+    water_salinity: float | None = None
+    initial_water_saturation: float | None = None
+    oil_fvf: float | None = None
+    solution_gor: float | None = None
+    oil_viscosity: float | None = None
+    water_viscosity: float | None = None
+    # Volumetric Estimates
+    ooip_mmstb: float | None = None
+    ogip_bcf: float | None = None
+
+
+class ProjectCreate(_ReservoirFieldsMixin):
     name: str = Field(..., min_length=1, max_length=255)
     description: str | None = None
 
 
-class ProjectUpdate(BaseModel):
+class ProjectUpdate(_ReservoirFieldsMixin):
     name: str | None = None
     description: str | None = None
 
 
-class ProjectResponse(BaseModel):
+class ProjectResponse(_ReservoirFieldsMixin):
     id: uuid.UUID
     team_id: uuid.UUID
     name: str
@@ -200,11 +231,15 @@ async def create_project(
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
+    create_data = data.model_dump(exclude_unset=True)
+    create_data.pop("name", None)
+    create_data.pop("description", None)
     project = Project(
         team_id=current_user.team_id,
         name=data.name,
         description=data.description,
         created_by=current_user.id,
+        **{k: v for k, v in create_data.items() if v is not None},
     )
     db.add(project)
     await db.flush()

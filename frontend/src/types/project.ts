@@ -1,4 +1,34 @@
-export interface Project {
+export interface ReservoirProperties {
+  // Field / Reservoir Classification
+  reservoir_type: string | null;
+  drive_mechanism: string | null;
+  formation_name: string | null;
+  area_acres: number | null;
+  discovery_date: string | null;
+  // Rock Properties
+  porosity: number | null;
+  permeability: number | null;
+  net_pay: number | null;
+  net_to_gross: number | null;
+  rock_compressibility: number | null;
+  // Fluid Properties
+  initial_pressure: number | null;
+  bubble_point_pressure: number | null;
+  reservoir_temp: number | null;
+  oil_gravity_api: number | null;
+  gas_gravity: number | null;
+  water_salinity: number | null;
+  initial_water_saturation: number | null;
+  oil_fvf: number | null;
+  solution_gor: number | null;
+  oil_viscosity: number | null;
+  water_viscosity: number | null;
+  // Volumetric Estimates
+  ooip_mmstb: number | null;
+  ogip_bcf: number | null;
+}
+
+export interface Project extends ReservoirProperties {
   id: string;
   name: string;
   description: string | null;

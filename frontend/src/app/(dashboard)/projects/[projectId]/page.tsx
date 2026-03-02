@@ -33,9 +33,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Upload, Play, Loader2 } from "lucide-react";
+import { Plus, Upload, Play, Loader2, Pencil } from "lucide-react";
 import { formatCumulative, formatDate } from "@/lib/utils";
 import { toast } from "sonner";
+import type { Project } from "@/types/project";
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -116,6 +117,18 @@ export default function ProjectDetailPage() {
         </div>
         <div className="flex gap-2">
           <Button asChild variant="outline" size="sm">
+            <Link href={`/projects/${projectId}/edit`}>
+              <Pencil className="mr-2 h-4 w-4" />
+              Edit
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/projects/${projectId}/import-reservoir-properties`}>
+              <Upload className="mr-2 h-4 w-4" />
+              Import Properties
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
             <Link href={`/projects/${projectId}/import-production`}>
               <Upload className="mr-2 h-4 w-4" />
               Import Production
@@ -188,14 +201,19 @@ export default function ProjectDetailPage() {
         </Card>
       </div>
 
-      <Tabs defaultValue="wells">
+      <Tabs defaultValue="reservoir">
         <TabsList>
+          <TabsTrigger value="reservoir">Reservoir Properties</TabsTrigger>
           <TabsTrigger value="wells">Wells</TabsTrigger>
           <TabsTrigger value="dca">DCA Analyses</TabsTrigger>
           <TabsTrigger value="mb">Material Balance</TabsTrigger>
           <TabsTrigger value="wt">Well Tests</TabsTrigger>
           <TabsTrigger value="summary">Production Summary</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="reservoir">
+          <ReservoirPropertiesTab project={project} projectId={projectId} />
+        </TabsContent>
 
         <TabsContent value="wells">
           <Card>
@@ -447,6 +465,115 @@ function SummaryMetric({ label, value }: { label: string; value: string }) {
     <div className="rounded border border-border/60 px-3 py-2">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="text-sm font-mono font-semibold">{value}</p>
+    </div>
+  );
+}
+
+function PropRow({ label, value, unit }: { label: string; value: number | string | null | undefined; unit?: string }) {
+  const display = value != null && value !== ""
+    ? typeof value === "number"
+      ? value < 0.01 && value > 0
+        ? value.toExponential(2)
+        : value.toLocaleString(undefined, { maximumFractionDigits: 4 })
+      : String(value).replace(/_/g, " ")
+    : "--";
+  return (
+    <div className="flex items-center justify-between py-1.5 border-b border-border/40 last:border-0">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-xs font-mono font-medium">
+        {display}
+        {unit && value != null && value !== "" && <span className="ml-1 text-muted-foreground">{unit}</span>}
+      </span>
+    </div>
+  );
+}
+
+function ReservoirPropertiesTab({ project, projectId }: { project: Project; projectId: string }) {
+  const hasAnyProps = project.porosity != null || project.permeability != null ||
+    project.initial_pressure != null || project.reservoir_type != null ||
+    project.oil_gravity_api != null || project.ooip_mmstb != null;
+
+  if (!hasAnyProps) {
+    return (
+      <Card>
+        <CardContent className="flex flex-col items-center justify-center py-16">
+          <p className="text-muted-foreground">No reservoir properties defined yet.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Add properties by editing the project or importing from CSV.
+          </p>
+          <div className="mt-4 flex gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/projects/${projectId}/edit`}>
+                <Pencil className="mr-2 h-4 w-4" />
+                Edit Project
+              </Link>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {/* Classification */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm">Classification</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-0">
+          <PropRow label="Reservoir Type" value={project.reservoir_type} />
+          <PropRow label="Drive Mechanism" value={project.drive_mechanism} />
+          <PropRow label="Formation" value={project.formation_name} />
+          <PropRow label="Field Area" value={project.area_acres} unit="acres" />
+          <PropRow label="Discovery Date" value={project.discovery_date} />
+        </CardContent>
+      </Card>
+
+      {/* Rock Properties */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm">Rock Properties</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-0">
+          <PropRow label="Porosity" value={project.porosity} unit="frac" />
+          <PropRow label="Permeability" value={project.permeability} unit="mD" />
+          <PropRow label="Net Pay" value={project.net_pay} unit="ft" />
+          <PropRow label="Net-to-Gross" value={project.net_to_gross} unit="frac" />
+          <PropRow label="Rock Compressibility" value={project.rock_compressibility} unit="1/psi" />
+        </CardContent>
+      </Card>
+
+      {/* Fluid Properties */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm">Fluid Properties</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-0">
+          <PropRow label="Initial Pressure (Pi)" value={project.initial_pressure} unit="psi" />
+          <PropRow label="Bubble Point (Pb)" value={project.bubble_point_pressure} unit="psi" />
+          <PropRow label="Reservoir Temp" value={project.reservoir_temp} unit="&#176;F" />
+          <PropRow label="Oil Gravity" value={project.oil_gravity_api} unit="&#176;API" />
+          <PropRow label="Gas Gravity" value={project.gas_gravity} unit="SG" />
+          <PropRow label="Water Saturation (Swi)" value={project.initial_water_saturation} unit="frac" />
+          <PropRow label="Oil FVF (Bo)" value={project.oil_fvf} unit="rb/stb" />
+          <PropRow label="Solution GOR (Rs)" value={project.solution_gor} unit="scf/stb" />
+          <PropRow label="Oil Viscosity" value={project.oil_viscosity} unit="cp" />
+          <PropRow label="Water Viscosity" value={project.water_viscosity} unit="cp" />
+          <PropRow label="Water Salinity" value={project.water_salinity} unit="ppm" />
+        </CardContent>
+      </Card>
+
+      {/* Volumetrics */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm">Volumetric Estimates</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-0">
+          <PropRow label="OOIP" value={project.ooip_mmstb} unit="MMSTB" />
+          <PropRow label="OGIP" value={project.ogip_bcf} unit="Bcf" />
+        </CardContent>
+      </Card>
     </div>
   );
 }
