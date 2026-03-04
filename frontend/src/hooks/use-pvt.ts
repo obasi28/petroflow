@@ -32,6 +32,7 @@ export function useSavePVTStudy(wellId: string) {
       api.post<PVTStudy>(`/wells/${wellId}/pvt`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pvt", wellId] });
+      queryClient.invalidateQueries({ queryKey: ["pvt", "available", wellId] });
     },
   });
 }
@@ -44,6 +45,15 @@ export function useDeletePVTStudy(wellId: string) {
       api.del(`/wells/${wellId}/pvt/${studyId}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pvt", wellId] });
+      queryClient.invalidateQueries({ queryKey: ["pvt", "available", wellId] });
     },
+  });
+}
+
+export function useAvailablePVTStudies(wellId: string) {
+  return useQuery({
+    queryKey: ["pvt", "available", wellId],
+    queryFn: () => api.get<PVTStudy[]>(`/wells/${wellId}/pvt/available`),
+    enabled: !!wellId,
   });
 }

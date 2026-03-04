@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   useCalculateMB,
@@ -8,13 +8,18 @@ import {
   useSaveMBAnalysis,
   useDeleteMBAnalysis,
 } from "@/hooks/use-material-balance";
+import { useWell } from "@/hooks/use-wells";
+import { useProject } from "@/hooks/use-projects";
 import { useMBStore } from "@/stores/material-balance-store";
 import { MaterialBalanceInputForm } from "@/components/material-balance/material-balance-input-form";
 import { MaterialBalanceChart } from "@/components/material-balance/material-balance-chart";
 import { DriveMechanismPanel } from "@/components/material-balance/drive-mechanism-panel";
+import { AquiferConfigPanel } from "@/components/material-balance/aquifer-config-panel";
+import { AquiferChart } from "@/components/material-balance/aquifer-chart";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Loader2, Play, Save, Trash2 } from "lucide-react";
 import type {
@@ -29,7 +34,16 @@ export default function MaterialBalancePage() {
 
   // Zustand store — state persists across tab switches within the same well
   const store = useMBStore();
-  const { inputs, result, chartMode, analysisName, autoLoaded } = store.getWellState(wellId);
+  const { inputs, result, chartMode, analysisName, autoLoaded, projectPopulated, aquiferConfig } =
+    store.getWellState(wellId);
+
+  // Fetch well → project → reservoir properties for auto-fill
+  const { data: wellData } = useWell(wellId);
+  const well = wellData?.data;
+  const projectId = well?.project_id || "";
+  const { data: projectData } = useProject(projectId);
+  const project = projectData?.data;
+  const [projectAutoFilled, setProjectAutoFilled] = useState(false);
 
   const calculateMutation = useCalculateMB();
   const saveMutation = useSaveMBAnalysis(wellId);
@@ -53,17 +67,52 @@ export default function MaterialBalancePage() {
     }
   }, [savedAnalyses, result, autoLoaded, wellId, store]);
 
+  // Auto-populate reservoir parameters from project properties (once per well)
+  useEffect(() => {
+    if (!project || projectPopulated || projectAutoFilled || autoLoaded) return;
+
+    const pi = project.initial_pressure;
+    const boi = project.oil_fvf;
+    const rsi = project.solution_gor;
+    const swi = project.initial_water_saturation;
+    const cf = project.rock_compressibility;
+
+    // Only auto-fill if the project has at least initial pressure set
+    if (!pi) return;
+
+    store.setInputs(wellId, {
+      ...inputs,
+      initial_pressure: pi,
+      ...(boi != null && { boi }),
+      ...(rsi != null && { rsi }),
+      ...(swi != null && { swi }),
+      ...(cf != null && { cf }),
+    });
+    store.setProjectPopulated(wellId);
+    setProjectAutoFilled(true);
+    toast.success("Reservoir parameters loaded from project properties");
+  }, [project, projectPopulated, projectAutoFilled, autoLoaded, wellId, inputs, store]);
+
   const handleCalculate = useCallback(() => {
+    // Merge aquifer config into inputs before sending
+    const payload: MaterialBalanceCalculateRequest = {
+      ...inputs,
+      aquifer: aquiferConfig.model !== "none" ? aquiferConfig : null,
+    };
+
     calculateMutation.mutate(
-      { wellId, payload: inputs },
+      { wellId, payload },
       {
         onSuccess: (response) => {
           if (response.data) {
             store.setResult(wellId, response.data);
             const ooip = response.data.ooip;
+            const aqLabel = response.data.aquifer_model
+              ? ` + ${response.data.aquifer_model} aquifer`
+              : "";
             toast.success(
               ooip
-                ? `OOIP = ${ooip.toLocaleString()} STB (${response.data.drive_mechanism})`
+                ? `OOIP = ${ooip.toLocaleString()} STB (${response.data.drive_mechanism}${aqLabel})`
                 : "Material balance calculation complete",
             );
           } else if (response.errors) {
@@ -73,7 +122,7 @@ export default function MaterialBalancePage() {
         onError: (err) => toast.error(err instanceof Error ? err.message : "Material balance calculation failed"),
       },
     );
-  }, [wellId, inputs, calculateMutation, store]);
+  }, [wellId, inputs, aquiferConfig, calculateMutation, store]);
 
   const handleSave = useCallback(() => {
     if (!result || !analysisName.trim()) {
@@ -84,7 +133,7 @@ export default function MaterialBalancePage() {
       {
         name: analysisName.trim(),
         method: inputs.method,
-        inputs: inputs as unknown as Record<string, unknown>,
+        inputs: { ...inputs, aquifer: aquiferConfig.model !== "none" ? aquiferConfig : null } as unknown as Record<string, unknown>,
         results: result as unknown as Record<string, unknown>,
         ooip: result.ooip,
         gas_cap_ratio: result.gas_cap_ratio,
@@ -98,7 +147,7 @@ export default function MaterialBalancePage() {
         onError: () => toast.error("Failed to save analysis"),
       },
     );
-  }, [result, analysisName, inputs, saveMutation, wellId, store]);
+  }, [result, analysisName, inputs, aquiferConfig, saveMutation, wellId, store]);
 
   const handleLoadAnalysis = useCallback(
     (analysis: MaterialBalanceAnalysis) => {
@@ -127,11 +176,19 @@ export default function MaterialBalancePage() {
     [deleteMutation],
   );
 
+  const hasAquiferData = !!result?.plot_data?.aquifer;
+
   return (
     <div className="grid gap-4 lg:grid-cols-[260px_1fr_260px]">
       {/* Left Panel: Inputs */}
       <div className="space-y-3">
-        <MaterialBalanceInputForm inputs={inputs} onChange={(v) => store.setInputs(wellId, v)} />
+        <MaterialBalanceInputForm inputs={inputs} onChange={(v) => store.setInputs(wellId, v)} wellId={wellId} projectPopulated={projectPopulated} />
+
+        {/* Aquifer model config */}
+        <AquiferConfigPanel
+          config={aquiferConfig}
+          onChange={(c) => store.setAquiferConfig(wellId, c)}
+        />
 
         <Button
           className="w-full"
@@ -210,29 +267,46 @@ export default function MaterialBalancePage() {
       {/* Center Panel: Charts */}
       <div className="space-y-4">
         {result ? (
-          <Card>
-            <CardContent className="pt-4">
-              <div className="mb-2 flex gap-1">
-                {(
-                  [
-                    ["f_vs_et", "F vs Et"],
-                    ["campbell", "Campbell Plot"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <Button
-                    key={key}
-                    variant={chartMode === key ? "default" : "ghost"}
-                    size="sm"
-                    className="h-7 text-xs"
-                    onClick={() => store.setChartMode(wellId, key)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
-              <MaterialBalanceChart result={result} mode={chartMode} />
-            </CardContent>
-          </Card>
+          <>
+            <Card>
+              <CardContent className="pt-4">
+                <div className="mb-2 flex gap-1">
+                  {(
+                    [
+                      ["f_vs_et", "F vs Et"],
+                      ["campbell", "Campbell Plot"],
+                      ...(hasAquiferData
+                        ? ([["aquifer", "Water Influx"]] as const)
+                        : []),
+                    ] as const
+                  ).map(([key, label]) => (
+                    <Button
+                      key={key}
+                      variant={chartMode === key ? "default" : "ghost"}
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => store.setChartMode(wellId, key as typeof chartMode)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                  {result.aquifer_model && (
+                    <Badge variant="secondary" className="ml-auto h-6 text-[10px]">
+                      {result.aquifer_model}
+                    </Badge>
+                  )}
+                </div>
+                {chartMode === "aquifer" && hasAquiferData ? (
+                  <AquiferChart data={result.plot_data.aquifer!} />
+                ) : (
+                  <MaterialBalanceChart
+                    result={result}
+                    mode={chartMode === "aquifer" ? "f_vs_et" : chartMode}
+                  />
+                )}
+              </CardContent>
+            </Card>
+          </>
         ) : (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-24">
@@ -245,6 +319,10 @@ export default function MaterialBalancePage() {
               <p className="mt-1 text-sm text-muted-foreground">
                 Havlena-Odeh F vs Et plot, Campbell diagnostic, OOIP
                 estimation, and drive mechanism analysis will be computed.
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Optionally select an aquifer model (Fetkovich, Carter-Tracy, or VEH)
+                for explicit water influx calculation.
               </p>
             </CardContent>
           </Card>

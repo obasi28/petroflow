@@ -54,7 +54,7 @@ export default function ProjectDetailPage() {
 
   const batchDCA = useBatchDCA(projectId);
 
-  const [batchModelType, setBatchModelType] = useState("exponential");
+  const [batchModelType, setBatchModelType] = useState("auto");
   const [batchFluidType, setBatchFluidType] = useState("oil");
 
   const project = projectData?.data;
@@ -239,10 +239,11 @@ export default function ProjectDetailPage() {
                 <CardTitle className="text-base">Project DCA Analyses</CardTitle>
                 <div className="flex items-center gap-2">
                   <Select value={batchModelType} onValueChange={setBatchModelType}>
-                    <SelectTrigger className="h-8 w-[140px] text-xs">
+                    <SelectTrigger className="h-8 w-[160px] text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="auto" className="text-xs font-medium">Auto (Best Fit)</SelectItem>
                       <SelectItem value="exponential" className="text-xs">Exponential</SelectItem>
                       <SelectItem value="hyperbolic" className="text-xs">Hyperbolic</SelectItem>
                       <SelectItem value="harmonic" className="text-xs">Harmonic</SelectItem>
@@ -289,14 +290,52 @@ export default function ProjectDetailPage() {
                   No DCA analyses found. Use &quot;Batch DCA&quot; to run analysis on all wells.
                 </p>
               ) : (
+                <>
+                {/* Reservoir-Level EUR Summary */}
+                {(() => {
+                  const eursRaw = dcaAnalyses.map((a) => a.eur).filter((e): e is number => e != null && e > 0);
+                  if (eursRaw.length < 2) return null;
+                  const eurs = [...eursRaw].sort((a, b) => a - b);
+                  const p90 = eurs[Math.floor(eurs.length * 0.1)]; // SPE: P90 = 10th percentile (conservative)
+                  const p50 = eurs[Math.floor(eurs.length * 0.5)];
+                  const p10 = eurs[Math.floor(eurs.length * 0.9)]; // SPE: P10 = 90th percentile (optimistic)
+                  const totalEUR = eurs.reduce((s, v) => s + v, 0);
+                  const models = dcaAnalyses.map((a) => a.model_type);
+                  const uniqueModels = [...new Set(models)];
+                  return (
+                    <div className="mb-4 grid grid-cols-2 md:grid-cols-5 gap-3">
+                      <div className="rounded-md border p-3">
+                        <p className="text-[10px] text-muted-foreground">P90 EUR (Conservative)</p>
+                        <p className="text-lg font-bold font-mono">{formatCumulative(p90)}</p>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <p className="text-[10px] text-muted-foreground">P50 EUR (Mid)</p>
+                        <p className="text-lg font-bold font-mono">{formatCumulative(p50)}</p>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <p className="text-[10px] text-muted-foreground">P10 EUR (Optimistic)</p>
+                        <p className="text-lg font-bold font-mono">{formatCumulative(p10)}</p>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <p className="text-[10px] text-muted-foreground">Total EUR</p>
+                        <p className="text-lg font-bold font-mono">{formatCumulative(totalEUR)}</p>
+                        <p className="text-[10px] text-muted-foreground">{eurs.length} wells</p>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <p className="text-[10px] text-muted-foreground">Models Used</p>
+                        <p className="text-sm font-medium capitalize">{uniqueModels.map(m => m.replaceAll("_", " ")).join(", ")}</p>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="rounded-md border">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="text-xs">Well</TableHead>
-                        <TableHead className="text-xs">Analysis</TableHead>
                         <TableHead className="text-xs">Model</TableHead>
                         <TableHead className="text-right text-xs">R²</TableHead>
+                        <TableHead className="text-right text-xs">AIC</TableHead>
                         <TableHead className="text-right text-xs">EUR</TableHead>
                         <TableHead className="text-xs">Updated</TableHead>
                       </TableRow>
@@ -309,10 +348,12 @@ export default function ProjectDetailPage() {
                               {a.well_name}
                             </Link>
                           </TableCell>
-                          <TableCell className="text-xs">{a.name}</TableCell>
                           <TableCell className="text-xs capitalize">{a.model_type.replaceAll("_", " ")}</TableCell>
                           <TableCell className="text-right text-xs font-mono">
                             {a.r_squared != null ? a.r_squared.toFixed(4) : "--"}
+                          </TableCell>
+                          <TableCell className="text-right text-xs font-mono">
+                            {a.aic != null ? a.aic.toFixed(1) : "--"}
                           </TableCell>
                           <TableCell className="text-right text-xs font-mono text-primary">
                             {formatCumulative(a.eur)}
@@ -323,6 +364,7 @@ export default function ProjectDetailPage() {
                     </TableBody>
                   </Table>
                 </div>
+                </>
               )}
             </CardContent>
           </Card>
@@ -341,6 +383,36 @@ export default function ProjectDetailPage() {
                   No material balance analyses found. Run analyses from individual well pages.
                 </p>
               ) : (
+                <>
+                {/* MB Summary Stats */}
+                {(() => {
+                  const withOOIP = mbAnalyses.filter((a) => a.ooip != null);
+                  const totalOOIP = withOOIP.reduce((sum, a) => sum + (a.ooip || 0), 0);
+                  const drives = mbAnalyses.filter((a) => a.drive_mechanism).map((a) => a.drive_mechanism!);
+                  const uniqueDrives = [...new Set(drives)];
+                  return (
+                    <div className="mb-4 grid grid-cols-3 gap-3">
+                      <div className="rounded-md border p-3">
+                        <p className="text-[10px] text-muted-foreground">Total OOIP</p>
+                        <p className="text-lg font-bold font-mono">{totalOOIP > 0 ? totalOOIP.toLocaleString() : "--"}</p>
+                        <p className="text-[10px] text-muted-foreground">STB ({withOOIP.length} analyses)</p>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <p className="text-[10px] text-muted-foreground">Wells Analyzed</p>
+                        <p className="text-lg font-bold">{new Set(mbAnalyses.map((a) => a.well_id)).size}</p>
+                        <p className="text-[10px] text-muted-foreground">of {summary?.well_count ?? "?"} total</p>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <p className="text-[10px] text-muted-foreground">Drive Mechanisms</p>
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {uniqueDrives.length > 0 ? uniqueDrives.map((d) => (
+                            <Badge key={d} variant="outline" className="text-[9px]">{d}</Badge>
+                          )) : <span className="text-sm text-muted-foreground">--</span>}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="rounded-md border">
                   <Table>
                     <TableHeader>
@@ -379,6 +451,7 @@ export default function ProjectDetailPage() {
                     </TableBody>
                   </Table>
                 </div>
+                </>
               )}
             </CardContent>
           </Card>

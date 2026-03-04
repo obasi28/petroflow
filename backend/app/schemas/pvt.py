@@ -58,6 +58,7 @@ class PVTStudyResponse(BaseModel):
     id: UUID
     well_id: UUID
     team_id: UUID
+    project_id: UUID | None = None
     name: str
     inputs: dict
     correlation_set: dict

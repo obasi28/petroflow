@@ -63,11 +63,26 @@ export default function PVTPage() {
           toast.success(
             `PVT computed: Pb = ${response.data.bubble_point.toFixed(0)} psia`,
           );
+          // Auto-save so the study is immediately available for MB import
+          const autoName = studyName.trim() || `PVT ${new Date().toLocaleDateString()} API ${inputs.api_gravity}°`;
+          saveMutation.mutate(
+            {
+              name: autoName,
+              inputs: response.data.inputs,
+              correlation_set: response.data.correlations_used,
+              results: response.data,
+            },
+            {
+              onSuccess: () => {
+                store.setStudyName(wellId, autoName);
+              },
+            },
+          );
         }
       },
       onError: () => toast.error("PVT calculation failed"),
     });
-  }, [inputs, calculateMutation, wellId, store]);
+  }, [inputs, calculateMutation, wellId, store, studyName, saveMutation]);
 
   const handleSave = useCallback(() => {
     if (!result || !studyName.trim()) {

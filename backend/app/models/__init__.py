@@ -6,6 +6,8 @@ from app.models.dca import DCAAnalysis, DCAForecastPoint
 from app.models.pvt import PVTStudy
 from app.models.material_balance import MaterialBalanceAnalysis
 from app.models.well_test import WellTestAnalysisModel
+from app.models.volumetrics import VolumetricAnalysis
+from app.models.nodal import NodalAnalysis
 
 __all__ = [
     "User",
@@ -20,4 +22,6 @@ __all__ = [
     "PVTStudy",
     "MaterialBalanceAnalysis",
     "WellTestAnalysisModel",
+    "VolumetricAnalysis",
+    "NodalAnalysis",
 ]

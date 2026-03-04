@@ -26,8 +26,35 @@
 - [x] Generate realistic test data: 7 wells metadata, 534 production records, reservoir properties
 - [x] Replace project creation dialog with full-page form at /projects/new
 
+- [x] Phase 3A: Documentation refresh (CLAUDE.md, scratchpad.md, plan.md)
+- [x] Phase 3A: Fix DCA is_stale bug (flag instead of delete, 4 files)
+- [x] Phase 3A: Build Volumetrics engine (deterministic OOIP/OGIP + Monte Carlo LHS + crosscheck)
+- [x] Phase 3A: Create Volumetrics DB model + API (7 endpoints)
+- [x] Phase 3A: Build Volumetrics frontend (page + 6 components + store + hook + types)
+- [x] Phase 3A: Redirect /analysis → /workspace
+- [x] Phase 3A: Verify frontend build — ZERO errors
+
+- [x] Phase 3B: Build Water Influx engine (Fetkovich, Carter-Tracy, VEH, Pot)
+- [x] Phase 3B: Build dimensionless functions (WeD, pD, pD', compute_tD)
+- [x] Phase 3B: Integrate aquifer into Material Balance TankModel
+- [x] Phase 3B: Extend MB API with aquifer config
+- [x] Phase 3B: Enhance MB frontend with aquifer panel + chart
+- [x] Phase 3B: Verify frontend build — ZERO errors
+
+- [x] Hybrid PVT/MB: Add project_id FK + Alembic migration for PVT and MB tables
+- [x] Hybrid PVT/MB: PVT → MB data import (Import PVT button in MB input form)
+- [x] Hybrid PVT/MB: CSV upload for pressure history
+- [x] Hybrid PVT/MB: Auto-populate MB params from project reservoir properties
+- [x] Hybrid PVT/MB: Project-level MB summary with aggregate KPIs
+- [x] Hybrid PVT/MB: Verify frontend + backend builds — ZERO errors
+
 ## Backlog
-<!-- Add planned tasks here -->
+- [ ] Phase 3C: Build IPR engine (Vogel, Fetkovich, Jones, Composite)
+- [ ] Phase 3C: Build VLP engine (Hagedorn-Brown, Beggs-Brill)
+- [ ] Phase 3C: Build Nodal Analysis orchestrator + sensitivity
+- [ ] Phase 3C: Nodal model + API + frontend
+- [ ] Phase 3D: Type Curve engine (dimensionless curves, data prep, matching, FMB)
+- [ ] Phase 3D: Type Curve model + API + frontend with drag-to-match
 
 ## Review
 ### Well Import Fix (2026-02-25)
@@ -65,3 +92,36 @@
 - Well color palette (10 distinct colors) consistent between chips and chart traces
 - Zustand workspace store manages canvas state, results, and UI
 - 14 new files, 2 modified, build passes with zero errors
+
+### Phase 3A: Volumetrics (2026-03-02)
+- **DCA is_stale fix**: Changed `DELETE` to `UPDATE SET is_stale=True` in production_service.py. Added yellow banner to DCA page. 4 files: model, service, TS type, page.
+- **Volumetrics engine**: 3 modules in `engine/volumetrics/`:
+  - `deterministic.py`: OOIP = 7758×A×h×φ×(1-Sw)/Bo, OGIP, Z-factor form, recovery factors by drive mechanism, sensitivity tornado
+  - `probabilistic.py`: Latin Hypercube Sampling (scipy.stats.qmc), Iman-Conover rank correlation, SPE/PRMS P90/P50/P10, histogram+CDF+convergence tracking
+  - `crosscheck.py`: Vol vs MB traffic light (green/yellow/red at 20%/40%), Vol vs DCA implied recovery factor validation
+- **DB model**: VolumetricAnalysis with hip, p90, p50, p10 scalar columns + JSONB inputs/results
+- **API**: 7 endpoints (calculate, monte-carlo, crosscheck, save, list, get, delete)
+- **Frontend**: 15 new files total
+  - Types, hook (6 React Query mutations/queries), Zustand store (per-well state)
+  - Page with mode switcher (Deterministic ↔ Monte Carlo)
+  - 6 components: input form, distribution form, result cards, probability chart, tornado chart, crosscheck panel
+- `/analysis` page replaced with redirect to `/workspace`
+- Build: ZERO errors, volumetrics page at 12.5 kB First Load JS
+
+### Phase 3B: Water Influx (2026-03-02)
+- **Aquifer engine**: 5 modules in `engine/aquifer/`:
+  - `dimensionless.py`: WeD_infinite (Edwardson polynomial), pD_infinite (exact E1 via scipy.special.exp1), pD_derivative, WeD_finite (exponential approach), compute_tD (uses re not ra)
+  - `pot_aquifer.py`: Zero-dimensional tank model, AquiferResult shared dataclass, from_geometry classmethod
+  - `fetkovich.py`: Pseudo-steady-state, J = 0.00708*k*h*f/(mu*ln(ra/re)), Wei = ct*Vol*pi/5.615
+  - `carter_tracy.py`: Unsteady-state O(N), physical upper bound (We_max), pot fallback for small pD
+  - `van_everdingen_hurst.py`: Superposition O(N2), finite/infinite via reD, midpoint pressure drops
+- **Key bug fix**: pD_infinite was using log approximation 0.5*(ln(tD)+0.809) which goes negative for tD<0.45. Replaced with exact E1(1/4tD) via scipy.special.exp1 — always positive.
+- **Key bug fix**: compute_tD was using aquifer radius (ra) instead of reservoir radius (re). With ra=50000ft, tD was 100x too small, causing Carter-Tracy to diverge.
+- **MB integration**: AquiferConfig dataclass, _compute_aquifer() dispatches to 4 models, aquifer overrides water_influx, aquifer plot data in plot_data dict
+- **API extension**: AquiferConfigInput schema (model, k, phi, mu_w, ct, re, ra, h, theta, infinite), aquifer_model response field
+- **Frontend**: 2 new components (AquiferConfigPanel, AquiferChart), enhanced MB page with:
+  - Aquifer model dropdown (None/Pot/Fetkovich/Carter-Tracy/VEH)
+  - 8 parameter inputs with units, VEH infinite/finite toggle
+  - "Water Influx" chart tab with cumulative We and dual-axis rate/pressure
+  - Aquifer model badge in chart header
+- Build: ZERO errors, material-balance page at 12.1 kB First Load JS

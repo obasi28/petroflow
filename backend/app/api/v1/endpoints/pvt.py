@@ -1,11 +1,12 @@
 import uuid
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, or_
 
 from app.database import get_db
 from app.dependencies import get_current_user, CurrentUser
 from app.models.pvt import PVTStudy
+from app.models.well import Well
 from app.schemas.pvt import (
     PVTCalculateRequest, PVTCalculateResponse, PVTPoint,
     PVTStudyCreate, PVTStudyResponse,
@@ -80,9 +81,16 @@ async def save_pvt_study(
     current_user: CurrentUser = Depends(get_current_user),
 ):
     """Save a PVT study linked to a well."""
+    # Auto-link to the well's project
+    well_result = await db.execute(
+        select(Well.project_id).where(Well.id == well_id)
+    )
+    well_project_id = well_result.scalar_one_or_none()
+
     study = PVTStudy(
         well_id=well_id,
         team_id=current_user.team_id,
+        project_id=well_project_id,
         name=data.name,
         inputs=data.inputs,
         correlation_set=data.correlation_set,
@@ -106,6 +114,38 @@ async def list_pvt_studies(
     result = await db.execute(
         select(PVTStudy)
         .where(PVTStudy.well_id == well_id, PVTStudy.team_id == current_user.team_id)
+        .order_by(PVTStudy.updated_at.desc())
+    )
+    studies = list(result.scalars().all())
+
+    return success_response(
+        [PVTStudyResponse.model_validate(s).model_dump() for s in studies]
+    )
+
+
+@router.get("/wells/{well_id}/pvt/available")
+async def list_available_pvt_studies(
+    well_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    """List PVT studies available for this well's MB import (same well + same project).
+
+    NOTE: This route MUST be defined before /pvt/{study_id} so FastAPI doesn't
+    match 'available' as a UUID path parameter.
+    """
+    well_result = await db.execute(
+        select(Well.project_id).where(Well.id == well_id)
+    )
+    project_id = well_result.scalar_one_or_none()
+
+    conditions = [PVTStudy.well_id == well_id]
+    if project_id:
+        conditions.append(PVTStudy.project_id == project_id)
+
+    result = await db.execute(
+        select(PVTStudy)
+        .where(or_(*conditions), PVTStudy.team_id == current_user.team_id)
         .order_by(PVTStudy.updated_at.desc())
     )
     studies = list(result.scalars().all())
@@ -159,3 +199,30 @@ async def delete_pvt_study(
     await db.delete(study)
     await db.flush()
     return success_response({"deleted": True})
+
+
+@router.get("/projects/{project_id}/pvt")
+async def list_project_pvt_studies(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    """List all PVT studies for a project (directly linked or via wells)."""
+    result = await db.execute(
+        select(PVTStudy)
+        .where(
+            or_(
+                PVTStudy.project_id == project_id,
+                PVTStudy.well_id.in_(
+                    select(Well.id).where(Well.project_id == project_id)
+                ),
+            ),
+            PVTStudy.team_id == current_user.team_id,
+        )
+        .order_by(PVTStudy.updated_at.desc())
+    )
+    studies = list(result.scalars().all())
+
+    return success_response(
+        [PVTStudyResponse.model_validate(s).model_dump() for s in studies]
+    )

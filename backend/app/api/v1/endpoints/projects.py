@@ -131,7 +131,7 @@ class ProjectSummaryResponse(BaseModel):
 
 
 class BatchDCARequest(BaseModel):
-    model_type: str = Field(default="exponential", description="DCA model type")
+    model_type: str = Field(default="auto", description="DCA model type ('auto' = try all and pick best by AIC)")
     fluid_type: str = Field(default="oil", description="Fluid type to fit")
     forecast_months: int = Field(default=240, ge=12, le=600)
     economic_limit: float = Field(default=10.0, ge=0)
@@ -577,8 +577,22 @@ async def batch_dca_analysis(
             t = np.array(t_list)
             q = np.array(q_list)
 
-            # Fit DCA model
-            fit_result = fitter.fit(t, q, data.model_type)
+            # Fit DCA model — auto mode tries all models, picks best by AIC
+            if data.model_type == "auto":
+                all_fits = fitter.auto_fit(t, q)
+                if not all_fits:
+                    errors.append({
+                        "well_id": str(well.id),
+                        "well_name": well.well_name,
+                        "error": "All model fits failed",
+                    })
+                    continue
+                fit_result = all_fits[0]  # Best by AIC
+                best_model_type = fit_result.model_type
+            else:
+                fit_result = fitter.fit(t, q, data.model_type)
+                best_model_type = data.model_type
+
             if not fit_result.success:
                 errors.append({
                     "well_id": str(well.id),
@@ -589,7 +603,7 @@ async def batch_dca_analysis(
 
             # Generate forecast
             forecast = generate_forecast(
-                model_type=data.model_type,
+                model_type=best_model_type,
                 parameters=fit_result.parameters,
                 forecast_months=data.forecast_months,
                 economic_limit=data.economic_limit,
@@ -601,8 +615,8 @@ async def batch_dca_analysis(
             analysis = DCAAnalysis(
                 well_id=well.id,
                 team_id=current_user.team_id,
-                name=f"Batch DCA - {data.model_type}",
-                model_type=data.model_type,
+                name=f"Batch DCA - {best_model_type}" + (" (auto)" if data.model_type == "auto" else ""),
+                model_type=best_model_type,
                 fluid_type=data.fluid_type,
                 start_date=records[0].production_date,
                 end_date=records[-1].production_date,

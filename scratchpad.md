@@ -1,297 +1,208 @@
 # PetroFlow Development Scratchpad
 
-> This file tracks everything that has been built, when it was built, and where we left off.
-> Read this file first when resuming work on PetroFlow.
+> Source of truth for what has been built, current state, and where to resume.
+> Read this file at the start of every session.
 
 ---
 
-## Current State (Last Updated: 2026-02-22)
+## Current State (Last Updated: 2026-03-03)
 
-**Status**: Phase 1 frontend complete. Backend + Frontend both build successfully. Ready for integration testing.
-
-**Branch**: `feat/phase2-frontend` (branched from `main`)
-**Last Commit on main**: `1d2938b feat: scaffold PetroFlow reservoir engineering SaaS platform (Phase 1)` (backend only)
-**Pending Commit**: All frontend files (83 TS/TSX + config + docs) on `feat/phase2-frontend`
-
-**GitHub Repo**: https://github.com/obasi28/petroflow
-**Default Branch**: `main`
+**Status**: Phase 3C (IPR + Nodal Analysis) COMPLETE. Bug fixes in progress. Moving to Phase 3D: Type Curves.
+**Branch**: `feat/phase4-forecasting-economics` (uncommitted changes for Phase 3A-3C + bug fixes)
+**Last Commit on main**: `03a5923 feat: project reservoir properties, analysis workspace, and test data`
+**GitHub**: https://github.com/obasi28/petroflow
 **Local Path**: `C:\Users\eobasi.2NCJQ13\Desktop\Reservoir engineer app`
 
 ---
 
-## Build Log (Chronological)
+## What's Built (Complete)
 
-### Session 1: Project Scaffolding + Backend (Complete)
+### Phase 1: Foundation + DCA MVP
+- **Auth**: JWT with team/org, register/login/me/preferences
+- **Well Management**: Full CRUD, 30+ fields, pagination, filtering, soft delete
+- **Production**: Batch import (CSV/Excel), time-series, statistics, analytics (WOR/GOR/decline), export
+- **DCA Engine**: 6 models (Exponential, Hyperbolic, Harmonic, Modified Hyperbolic, SEDM, Duong), auto-fit (all 6 ranked by AIC), Monte Carlo EUR (10K iterations, P10/P50/P90), diagnostics (R2, RMSE, AIC, BIC, DW)
+- **Projects**: Full CRUD with reservoir properties (22 fields), CSV import, batch summaries
+- **Dashboard**: KPI cards, basin/status distributions, production summary chart
+- **Import System**: Single-well production, multi-well metadata, bulk production, reservoir properties
 
-**Date**: Initial session
-**What was built**:
+### Phase 2: Core Reservoir Engineering
+- **PVT Engine**: Standing, Vasquez-Beggs, Lee-Gonzalez correlations. FluidModel generates tables at multiple pressures. Bo, Rs, Bg, viscosity, Z-factor, compressibility
+- **Material Balance**: Schilthuis MBE, Havlena-Odeh straight-line, TankModel orchestrator. Drive mechanism identification (water drive, gas cap, depletion, combination)
+- **Well Test**: Drawdown + buildup analysis, pressure derivative, Horner plot. Permeability, skin factor, flow capacity, radius of investigation
+- **Batch DCA**: Project-level batch auto-fit across all wells
+- **Dashboard KPIs**: Client-side computed, secondary row (projects, basins, horizontal, type)
 
-1. **Root Config Files**
-   - `.gitignore` - node_modules, __pycache__, .env, .next exclusions
-   - `.env.example` - DATABASE_URL, REDIS_URL, BACKEND_SECRET_KEY, NEXTAUTH_SECRET
-   - `docker-compose.dev.yml` - Services: db (timescale pg16), redis (7-alpine), backend, celery-worker, frontend
-   - `Makefile` - Targets: dev-up, dev-down, migrate, seed, test-backend, test-frontend, install, lint, format
-
-2. **Backend Core** (FastAPI)
-   - `backend/pyproject.toml` - All Python dependencies
-   - `backend/app/main.py` - FastAPI app with CORS, `/api/v1` router, health check
-   - `backend/app/config.py` - Pydantic Settings (database_url, redis_url, etc.)
-   - `backend/app/database.py` - Async SQLAlchemy with pool_size=20
-   - `backend/app/dependencies.py` - CurrentUser dataclass, get_current_user from Bearer token
-
-3. **Backend Models** (SQLAlchemy 2.0)
-   - `models/user.py` - User, Team, TeamMembership, Account
-   - `models/well.py` - Well with 30+ fields, tags ARRAY, custom_fields JSONB, soft delete
-   - `models/production.py` - ProductionRecord with composite PK (well_id + date), TimescaleDB ready
-   - `models/dca.py` - DCAAnalysis (JSONB parameters, monte_carlo_results), DCAForecastPoint
-   - `models/project.py` - Project with team_id
-   - `models/base.py` - Base model with UUID PK, created_at/updated_at audit mixin
-
-4. **Backend Schemas** (Pydantic)
-   - `schemas/common.py` - success_response(), paginated_response(), ApiResponse envelope
-   - `schemas/well.py` - WellCreate (49 fields), WellUpdate, WellResponse
-   - `schemas/production.py` - ProductionRecordCreate, ProductionBatchCreate, ProductionStatistics
-   - `schemas/dca.py` - DCACreate (regex-validated model_type), DCAResponse, DCAAutoFitRequest/Response, DCAMonteCarloRequest
-
-5. **Backend API Endpoints**
-   - `endpoints/auth.py` - POST /register (auto-creates team), POST /login, GET /me
-   - `endpoints/wells.py` - Full CRUD with pagination + filtering
-   - `endpoints/production.py` - GET (date range), POST (batch upsert), GET /statistics
-   - `endpoints/dca.py` - 281 lines. Create+fit, auto-fit, Monte Carlo via Celery
-   - `endpoints/projects.py` - Full CRUD
-   - `endpoints/imports.py` - File upload, CSV/Excel parsing, column auto-detect
-
-6. **DCA Calculation Engine** (Pure Python, zero DB dependencies)
-   - `engine/dca/arps.py` - Exponential, Hyperbolic, Harmonic (rate + cumulative + time_to_rate)
-   - `engine/dca/modified_hyp.py` - Switch time: t_sw = (di - d_min) / (b * di * d_min)
-   - `engine/dca/sedm.py` - Stretched exponential with scipy.special.gamma
-   - `engine/dca/duong.py` - Fracture-dominated unconventional model
-   - `engine/dca/fitting.py` - DCAFitter with bounds, TRF + differential_evolution fallback, auto_fit()
-   - `engine/dca/forecasting.py` - Monthly rate/cumulative arrays, economic limit cutoff
-   - `engine/dca/monte_carlo.py` - MonteCarloEUR: normal/lognormal/uniform/triangular, P10/P50/P90 (SPE convention)
-   - `engine/dca/diagnostics.py` - R2, adj-R2, RMSE, NRMSE, MAE, MAPE, AIC, BIC, Durbin-Watson
-   - `engine/units/converter.py` + `constants.py` - Unit conversion utilities
-
-7. **Backend Services & Utils**
-   - `services/well_service.py`, `production_service.py`, `import_service.py`
-   - `tasks/celery_app.py`, `dca_tasks.py`, `import_tasks.py`
-   - `middleware/auth.py`, `middleware/tenant.py` (placeholder)
-   - `utils/pagination.py`, `file_parsers.py`, `exceptions.py`
-
-**Total backend files**: 55 Python files
-**Commit**: `1d2938b` on `master` (later force-pushed to `main`)
-
-**Issues encountered**:
-- "File has not been read yet" error when writing to `__init__.py` created with `touch`. Fix: Read file first.
-- GitHub PR creation failed due to orphan `main` branch with no common history. Fixed in Session 2.
+### Additional Build (Workspace + Reservoir Properties)
+- **Analysis Workspace**: Multi-well drag-and-drop canvas (@dnd-kit), auto-debounced batch analysis, Plotly overlays (DCA/PVT/Production), comparison table, Zustand store
+- **Reservoir Properties**: 22-column project model (rock, fluid, volumetrics), 5-section creation form, CSV import wizard
+- **Test Data**: 7 Permian Basin wells, 534 monthly production records, reservoir properties CSV
+- **Settings Page**: Profile editing, unit system, default DCA model, economic limit (team management placeholder)
 
 ---
 
-### Session 2: Git Cleanup + Frontend Build (Complete)
-
-**Date**: 2026-02-22
-**What was built**:
-
-1. **Git Cleanup**
-   - Deleted orphan `main` branch (had empty commit from failed PR attempt)
-   - Force-pushed `master` content to new `main` branch
-   - Set `main` as default branch on GitHub
-   - Deleted `master` and `feat/phase1-foundation` remote branches
-   - Created `feat/phase2-frontend` from `main`
-
-2. **Frontend Config** (Step 1)
-   - `package.json` - Next.js 15, React 19, TypeScript, Tailwind v4, all deps
-   - `tsconfig.json` - Strict mode, `@/*` path alias
-   - `next.config.ts` - API proxy rewrites (/api/v1/* -> localhost:8000)
-   - `postcss.config.mjs` - @tailwindcss/postcss plugin
-   - `components.json` - shadcn/ui config (new-york, zinc, CSS variables)
-   - `.eslintrc.json` - Next.js lint config
-   - `globals.css` - Tailwind v4 @import, @theme with dark/light CSS vars, chart colors
-   - `lib/utils.ts` - cn() helper + formatNumber/formatRate/formatDate/formatCumulative
-
-3. **Core Infrastructure** (Step 2)
-   - `types/api.ts` - ApiResponse<T>, PaginationMeta, ErrorDetail, AuthTokens, UserProfile
-   - `types/well.ts` - Well, WellCreate, WellUpdate, WellFilters (exact match to backend schemas)
-   - `types/production.ts` - ProductionRecord, ProductionBatchCreate, ProductionStatistics
-   - `types/dca.ts` - DCAAnalysis, DCACreate, DCAAutoFitResult, MonteCarloResults, MODEL_LABELS, PARAMETER_UNITS
-   - `lib/api-client.ts` - Fetch wrapper with JWT auto-attach, response parsing, 401 redirect
-   - `lib/auth.ts` - login(), register(), logout(), getToken(), isAuthenticated(), localStorage
-   - `lib/validators.ts` - Zod schemas for login, register, well create, DCA create
-   - `hooks/use-wells.ts` - useWells, useWell, useCreateWell, useUpdateWell, useDeleteWell
-   - `hooks/use-production.ts` - useProduction, useProductionStats, useBatchCreateProduction
-   - `hooks/use-dca.ts` - useDCAAnalyses, useDCAAnalysis, useCreateDCA, useAutoFit, useRunMonteCarlo
-   - `stores/ui-store.ts` - sidebar, theme, globalLoading (Zustand)
-   - `stores/dca-store.ts` - selectedModel, chartScale, selectedAnalysis, autoFitResults
-   - `config/query-client.ts` - TanStack QueryClient (staleTime 30s, retry 1)
-   - `config/site.ts` - App name, nav items with Lucide icons
-
-4. **shadcn/ui Components** (Step 3) - 24 components installed via CLI:
-   - button, input, label, card, dialog, dropdown-menu, separator, badge, table, tabs, select, tooltip, sheet, form, sonner, skeleton, popover, checkbox, scroll-area, avatar, calendar, command, sidebar
-   - Also installed: use-mobile.ts hook
-
-5. **Layout Shell** (Step 3)
-   - `app/layout.tsx` - Root with Inter + JetBrains Mono via next/font, Providers, Toaster
-   - `app/page.tsx` - Redirect to /dashboard
-   - `app/(auth)/layout.tsx` - Centered card layout
-   - `app/(dashboard)/layout.tsx` - SidebarProvider + AppSidebar + SidebarInset + Header
-   - `components/layout/app-sidebar.tsx` - Collapsible sidebar with logo, nav groups, team footer
-   - `components/layout/header.tsx` - SidebarTrigger, breadcrumbs, theme toggle, user dropdown
-   - `components/layout/theme-toggle.tsx` - Dark/light/system with persistence
-   - `components/layout/breadcrumbs.tsx` - Auto-generated from pathname
-   - `components/providers.tsx` - QueryClientProvider + ThemeProvider + TooltipProvider
-
-6. **Auth Pages** (Step 4)
-   - `app/(auth)/login/page.tsx` - Email + password form, Zod validation, JWT storage, redirect
-   - `app/(auth)/register/page.tsx` - Name + email + password + confirm, auto-login after
-   - `middleware.ts` - Next.js middleware (passthrough for now, client-side auth guard)
-   - `components/auth/auth-guard.tsx` - Client-side isAuthenticated() check
-
-7. **Well Management** (Step 5)
-   - `app/(dashboard)/wells/page.tsx` - DataTable + search + status/type filters + pagination
-   - `app/(dashboard)/wells/new/page.tsx` - Multi-section creation form
-   - `app/(dashboard)/wells/[wellId]/layout.tsx` - Tab navigation (Overview/Production/DCA/Import)
-   - `app/(dashboard)/wells/[wellId]/page.tsx` - Overview with stats cards
-   - `components/wells/well-table.tsx` - TanStack Table with sorting, 8 columns, actions dropdown
-   - `components/wells/well-form.tsx` - 6 card sections (ID, classification, location, dates, params, reservoir)
-   - `components/wells/well-header.tsx` - Name, status badge, location, key metrics
-   - `components/wells/well-stats-cards.tsx` - Cum oil, cum gas, peak rate, total records
-
-8. **Production Module** (Step 6)
-   - `app/(dashboard)/wells/[wellId]/production/page.tsx` - Chart + table + stats sidebar
-   - `app/(dashboard)/wells/[wellId]/import/page.tsx` - Import wizard page
-   - `components/charts/base-chart.tsx` - Recharts wrapper (ChartContainer, ChartGrid, axis, tooltip)
-   - `components/production/production-chart.tsx` - Oil/gas/water line chart with rate/cumulative toggle
-   - `components/production/production-table.tsx` - All production columns, color-coded
-   - `components/production/production-stats.tsx` - Rates, cumulatives, averages panels
-   - `components/production/import-wizard.tsx` - 3-step: upload (dropzone) -> column mapping -> preview
-
-9. **DCA Workspace** (Step 7)
-   - `app/(dashboard)/wells/[wellId]/dca/page.tsx` - 3-panel orchestrator (controls | chart | results)
-   - `components/charts/plotly-chart.tsx` - Dynamic import wrapper (ssr:false) with dark theme
-   - `components/dca/dca-chart.tsx` - Plotly.js: production scatter, fit curve, forecast dashed, econ limit
-   - `components/dca/dca-controls.tsx` - Model selector (6 types), date range, forecast config, Fit/AutoFit buttons
-   - `components/dca/dca-parameters-panel.tsx` - Fitted parameters table with units
-   - `components/dca/dca-results-summary.tsx` - R2/RMSE/AIC/BIC, EUR, remaining reserves, MC results
-   - `components/dca/dca-forecast-table.tsx` - Monthly forecast data + CSV export
-   - `components/dca/dca-monte-carlo-dialog.tsx` - Configure distributions, iterations, run simulation
-   - `components/dca/model-comparison-table.tsx` - Ranked by AIC with R2/RMSE/EUR
-
-10. **Dashboard + Projects** (Step 8)
-    - `app/(dashboard)/dashboard/page.tsx` - KPI cards (total/active wells, avg rate, EUR), recent wells, production chart
-    - `app/(dashboard)/projects/page.tsx` - Project cards with create dialog
-    - `app/(dashboard)/projects/[projectId]/page.tsx` - Project detail with filtered wells
-    - `app/(dashboard)/settings/page.tsx` - Profile, preferences, team (placeholder)
-    - `components/dashboard/kpi-card.tsx` - Metric + trend indicator
-    - `components/dashboard/recent-wells-list.tsx` - 5 most recent wells with status badges
-    - `components/dashboard/production-summary-chart.tsx` - Recharts area chart (oil/gas/water stacked)
-
-**Total frontend files**: 83 TypeScript/TSX source files + 1 CSS + 6 config files
-**Build**: `next build` succeeds with ZERO errors, 14 routes generated
-
----
-
-## File Counts Summary
+## File Counts
 
 | Category | Count |
 |----------|-------|
-| Backend Python files | 55 |
-| Frontend TS/TSX files | 83 |
-| Frontend CSS files | 1 |
-| Frontend config files | 6 |
-| shadcn/ui components | 24 |
-| Root config files | 4 (.gitignore, .env.example, docker-compose, Makefile) |
-| Documentation | 3 (PRD.md, scratchpad.md, plan.md) |
-| **Total source files** | **~145+** |
+| Backend Python files | ~110+ |
+| Frontend TS/TSX source files | ~100+ |
+| shadcn/ui components | 25+ |
+| Pages (routes) | 23 |
+| Custom components | 91+ |
+| React Query hooks | 12 |
+| Zustand stores | 7 |
+| Database models | 12 |
+| API routes | 87+ |
+| Computation engines | 7 (DCA, PVT, MB, Well Test, Volumetrics, Aquifer, Nodal) |
 
 ---
 
-## Known Issues / Technical Debt
+## Backend Structure
 
-1. **No Alembic migrations created yet** - Schema exists in models but no actual migration files
-2. **No database seeding** - Need sample well + production data for demo/testing
-3. **Auth middleware is passthrough** - Next.js middleware doesn't check JWT (can't access localStorage server-side). Client-side AuthGuard handles it.
-4. **No tests** - Backend unit tests for DCA engine needed, frontend component tests needed
-5. **Plotly.js bundle size** - 2.4MB gzip. Consider plotly.js-basic-dist for production
-6. **No WebSocket support** - Monte Carlo progress polling is HTTP-based, not real-time
-7. **No error boundaries** - React error boundaries needed for production
-8. **No loading skeletons** on some pages - Dashboard has them, but could be more thorough
-9. **Import wizard** - Currently client-side CSV parsing only. Backend import endpoint needs testing.
-10. **Font warning** - Fixed by switching from `<link>` to `next/font/google`
+### Models (12)
+User, Team, TeamMembership, Account, Project (30+ cols), Well (25+ cols), ProductionRecord, DCAAnalysis, DCAForecastPoint, PVTStudy, MaterialBalanceAnalysis, WellTestAnalysisModel, VolumetricAnalysis, NodalAnalysis
+
+### Engines (7)
+- `engine/dca/`: arps, modified_hyp, sedm, duong, fitting, forecasting, monte_carlo, diagnostics
+- `engine/pvt/`: fluid_model, correlations, pseudocritical
+- `engine/material_balance/`: tank_model (+ AquiferConfig), havlena_odeh, schilthuis
+- `engine/well_test/`: analysis, drawdown, buildup, derivative
+- `engine/volumetrics/`: deterministic, probabilistic (MC+LHS), crosscheck
+- `engine/aquifer/`: dimensionless, pot_aquifer, fetkovich, carter_tracy, van_everdingen_hurst
+- `engine/nodal/`: ipr (Vogel, Fetkovich, Jones, Composite, Standing), vlp (simplified gradient), solver (brentq intersection + sensitivity)
+- `engine/units/`: converter, constants
+
+### API Endpoints (87+)
+auth (6), wells (5), production (6), dca (7), pvt (5), material_balance (5), well_test (5), projects (11), imports (4), dashboard (2), analysis (1), volumetrics (7), nodal (5)
 
 ---
 
-### Session 5: Bug Fixes & Multi-Well Analysis (2026-02-26)
+## Frontend Structure
 
-**What was fixed/built**:
+### Pages (24)
+Dashboard, Settings, Workspace, Analysis (redirect→workspace), Wells (list/new/import/[id]/edit/production/dca/pvt/mb/wt/nodal/volumetrics/import), Projects (list/new/[id]/edit/import-wells/import-production/import-reservoir-properties)
 
-1. **Well Edit Page** (`wells/[wellId]/edit/page.tsx`)
-   - Created new edit page that reuses `WellForm` with pre-filled values from existing well
-   - Connected "Edit" button in `WellHeader` to link to `/wells/{id}/edit`
-   - Fixed table "Edit" action to link to edit page instead of view
-   - Added `router.back()` to Cancel button in WellForm
+### Key Stores (8)
+ui-store, dca-store, pvt-store, well-test-store, material-balance-store, workspace-store, volumetrics-store, nodal-store
 
-2. **Multi-Well Analysis Page** (`analysis/page.tsx`)
-   - New `/analysis` route with well selection panel (checkbox list)
-   - Filter wells by basin
-   - "Well Comparison" tab: side-by-side parameters table (depth, lateral, stages, pressure, porosity, perm)
-   - "Production & DCA" tab: per-well stat cards showing production stats + latest DCA results
-   - Added "Multi-Well Analysis" to sidebar navigation
+---
 
-3. **Well Dashboard Cards** (enhanced `well-stats-cards.tsx`)
-   - Added 8 production-based cards (current rate, cum oil/gas, peak rate, avg rate, water cut, GOR, history)
-   - Added 4 well-metadata cards (total depth, lateral length, frac stages, initial pressure)
-   - Cards now always show well property data even without production records
-
-4. **General Dashboard** (enhanced `dashboard/page.tsx`)
-   - Added secondary KPI row: Projects, Basins, Horizontal wells, Primary type
-   - Added "Wells by Basin" distribution bar chart
-   - Added "Wells by Status" distribution with color indicators
-   - All KPIs computed client-side from wells data (reliable fallback when backend KPI endpoint returns nulls)
-   - Added "New Well" shortcut button
-
-**Build**: `next build` succeeds with ZERO errors, 21 routes generated
+## Known Issues / Persisting Challenges
+1. ~~DCA auto-delete on production update~~ — FIXED: uses `is_stale` flag now
+2. ~~Legacy `/analysis` page~~ — FIXED: redirects to `/workspace`
+3. **Settings → Team Management** — Placeholder "coming soon"
+4. **No tests** — Backend unit tests and frontend component tests needed
+5. **PVT → MB import chain** — PERSISTING. Auto-save added on Calculate but user still reports "No PVT studies available" in MB. Needs browser-level debugging (Network tab). Possible issues: silent save failure, query cache race, or team_id mismatch. Route ordering fix confirmed correct.
+6. **Nodal sensitivity** — Comma input fix applied (local state + blur-to-commit). End-to-end sensitivity needs re-testing after restart.
 
 ---
 
 ## Where to Resume
 
-**If continuing Phase 1**:
-1. Run `docker-compose -f docker-compose.dev.yml up -d` to start DB + Redis
-2. Run Alembic migrations (`alembic upgrade head`)
-3. Seed sample data (create a well, import production CSV)
-4. Run `npm run dev` in frontend/ and test end-to-end
-5. Fix any integration issues between frontend and backend
+**Current Phase**: Phase 3 — Advanced Analysis (per PRD)
+**Sub-Phase**: 3A + 3B + 3C COMPLETE. Starting 3D — Type Curves.
 
-**If starting Phase 2** (Core Reservoir Engineering):
-1. Create `feat/phase2-reservoir` branch from `main`
-2. Build Material Balance engine: `backend/app/engine/material_balance/`
-3. Build PVT engine: `backend/app/engine/pvt/`
-4. Build Well Test engine: `backend/app/engine/well_test/`
-5. Create corresponding frontend pages and components
+### Phase 3A (COMPLETE): Volumetrics
+- Volumetrics engine (deterministic OOIP/OGIP + Monte Carlo LHS + crosscheck)
+- DB model + 7 API endpoints + full frontend (tab + 6 components + store + hook)
+
+### Phase 3B (COMPLETE): Water Influx
+- Aquifer engine: 5 modules in `engine/aquifer/`
+  - `dimensionless.py`: WeD_infinite (Edwardson), pD_infinite (E1 exact), pD_derivative, WeD_finite, compute_tD
+  - `pot_aquifer.py`: Zero-dimensional tank model + AquiferResult dataclass
+  - `fetkovich.py`: Pseudo-steady-state with J and Wei
+  - `carter_tracy.py`: Unsteady-state O(N) with physical bounds
+  - `van_everdingen_hurst.py`: Superposition O(N2), finite/infinite
+- Integrated into TankModel: AquiferConfig dataclass, _compute_aquifer() method, aquifer plot data
+- Extended MB API: AquiferConfigInput schema, aquifer_model response field
+- Enhanced MB frontend: AquiferConfigPanel (model selector + 8 params), AquiferChart (We + rate/pressure dual-axis), "Water Influx" chart tab
+- Frontend build: ZERO errors
+
+### Phase 3B New Files:
+- `backend/app/engine/aquifer/`: `__init__.py`, `dimensionless.py`, `pot_aquifer.py`, `fetkovich.py`, `carter_tracy.py`, `van_everdingen_hurst.py`
+- `frontend/src/components/material-balance/aquifer-config-panel.tsx`
+- `frontend/src/components/material-balance/aquifer-chart.tsx`
+
+### Phase 3B Modified Files:
+- `backend/app/engine/material_balance/tank_model.py` — AquiferConfig + _compute_aquifer()
+- `backend/app/engine/material_balance/__init__.py` — export AquiferConfig
+- `backend/app/schemas/material_balance.py` — AquiferConfigInput + aquifer_model field
+- `backend/app/api/v1/endpoints/material_balance.py` — wire aquifer to calculate endpoint
+- `frontend/src/types/material-balance.ts` — AquiferConfigInput, AquiferPlotData, AQUIFER_MODELS, DEFAULT_AQUIFER_CONFIG
+- `frontend/src/stores/material-balance-store.ts` — aquiferConfig state + setAquiferConfig
+- `frontend/src/app/(dashboard)/wells/[wellId]/material-balance/page.tsx` — aquifer panel + chart tab
+
+### Hybrid PVT/MB Restructuring (COMPLETE): Project-Level Scoping
+- **Research**: PVT and MB are reservoir-level (project-level) analyses, not well-level
+- **Backend**: Added `project_id` nullable FK to `pvt_studies` and `material_balance_analyses` tables
+- **Migration**: `20260303_0007_pvt_mb_project_id.py` adds columns, FK constraints, indexes
+- **PVT endpoints**: Auto-link project on save, `GET /wells/{well_id}/pvt/available` (same well + project), `GET /projects/{project_id}/pvt`
+- **MB endpoints**: Auto-link project on save, project-level calculate/list/save
+- **PVT → MB Import**: "Import PVT" button in MB input form lists available PVT studies, maps Bo/Bg/Rs table to MB pvt_data
+- **CSV Upload**: Pressure history CSV upload with flexible column mapping (handles multiple naming conventions)
+- **Auto-populate**: MB reservoir params (Pi, Boi, Rsi, Swi, Cf) auto-filled from project properties when well belongs to a project
+- **Project MB summary**: Aggregate KPIs (Total OOIP, wells analyzed, drive mechanisms) above per-well table
+- **New files**: `backend/alembic/versions/20260303_0007_pvt_mb_project_id.py`
+- **Modified files**: pvt.py model/schema/endpoint, material_balance.py model/schema/endpoint, material-balance-input-form.tsx, material-balance-store.ts, MB page, project detail page, types, hooks
+
+### Phase 3C (COMPLETE): IPR + Nodal Analysis
+- **IPR Engine**: 5 models — Vogel, Fetkovich (multi-point), Jones (non-Darcy), Composite (linear+Vogel), Standing (FE correction)
+- **VLP Engine**: Simplified gradient model (avg density + Swamee-Jain friction)
+- **Nodal Solver**: IPR-VLP intersection via scipy.optimize.brentq, sensitivity analysis (sweep one param at a time)
+- **DB Model**: `nodal_analyses` table (JSONB inputs/results + scalar q_op, pwf_op, aof, j_index)
+- **API Endpoints**: 5 routes (analyze, save, list, get, delete)
+- **Migration**: `20260303_0008_nodal_analyses.py`
+- **Frontend**: Full page with 3-column layout (IPR+VLP forms | Plotly chart | Results KPIs)
+  - 6 components: IPR form (dynamic per model), VLP form, Chart (nodal/IPR/sensitivity views), Results panel, Sensitivity config, Test points table
+  - Zustand store, React Query hooks, TypeScript types
+- **Tab**: "Nodal Analysis" added to well detail layout (between Well Test and Volumetrics)
+- **Build**: ZERO errors
+
+### Phase 3C New Files (17):
+- `backend/app/engine/nodal/`: `__init__.py`, `ipr.py`, `vlp.py`, `solver.py`
+- `backend/app/models/nodal.py`
+- `backend/app/schemas/nodal.py`
+- `backend/app/api/v1/endpoints/nodal.py`
+- `backend/alembic/versions/20260303_0008_nodal_analyses.py`
+- `frontend/src/types/nodal.ts`
+- `frontend/src/hooks/use-nodal.ts`
+- `frontend/src/stores/nodal-store.ts`
+- `frontend/src/components/nodal/`: `nodal-ipr-form.tsx`, `nodal-vlp-form.tsx`, `nodal-chart.tsx`, `nodal-results-panel.tsx`, `nodal-sensitivity-config.tsx`, `nodal-test-points-table.tsx`
+- `frontend/src/app/(dashboard)/wells/[wellId]/nodal/page.tsx`
+
+### Phase 3C Modified Files (3):
+- `backend/app/models/__init__.py` — added NodalAnalysis import
+- `backend/app/api/v1/router.py` — added nodal router
+- `frontend/src/app/(dashboard)/wells/[wellId]/layout.tsx` — added "Nodal Analysis" tab
+
+### Bug Fixes Applied (2026-03-03):
+- **PVT route ordering**: `/pvt/available` moved before `/{study_id}` in pvt.py
+- **PVT auto-save**: Calculate now auto-saves with default name for seamless MB import
+- **PVT cache invalidation**: Save/delete hooks invalidate `["pvt", "available", wellId]`
+- **Sensitivity comma input**: Rewritten with local string state + blur-to-commit
+- **Sensitivity validation**: `handleCalculate` filters params with < 2 values
+- **Batch DCA auto-select**: "Auto (Best Fit)" option uses `auto_fit()` (tries all 6 models, picks best by AIC)
+- **Reservoir EUR summary**: P10/P50/P90/Total EUR cards above batch DCA table (SPE/PRMS convention)
+- **Nodal migration**: `20260303_0008` applied to database
+- **MB import message**: Updated to point users to PVT tab
+
+### Persisting Challenges (to debug next session):
+1. **PVT → MB import**: User still sees "No PVT studies available" after calculating PVT. Auto-save was added but needs browser-level debugging to confirm HTTP requests are succeeding. Check Network tab for `POST /wells/{id}/pvt` and `GET /wells/{id}/pvt/available`.
+2. **Nodal sensitivity**: Needs re-testing after all fixes applied.
+
+### Remaining Phase 3:
+- 3D: Type Curves (Fetkovich, Blasingame, AG, NPI, FMB) with drag-to-match
 
 ---
 
 ## Quick Commands
 
 ```bash
-# Navigate to project
 cd "C:/Users/eobasi.2NCJQ13/Desktop/Reservoir engineer app"
-
-# Start frontend dev server
-cd frontend && npm run dev
-
-# Build frontend (verify no errors)
-cd frontend && npx next build
-
-# Start backend
+cd frontend && npx next build          # Verify build
+cd frontend && npm run dev             # Dev server
 cd backend && uvicorn app.main:app --reload --port 8000
-
-# Start all services with Docker
 docker-compose -f docker-compose.dev.yml up -d
-
-# Check git status
-git status && git branch
-
-# GitHub CLI
-gh repo view obasi28/petroflow
+git status && git log --oneline -5
 ```

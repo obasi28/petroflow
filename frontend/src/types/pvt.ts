@@ -39,6 +39,7 @@ export interface PVTStudy {
   id: string;
   well_id: string;
   team_id: string;
+  project_id?: string | null;
   name: string;
   inputs: Record<string, number>;
   correlation_set: Record<string, string>;

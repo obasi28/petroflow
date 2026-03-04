@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
 from uuid import UUID
 from datetime import datetime
+from typing import Literal
 
 
 # ---------------------------------------------------------------------------
@@ -26,6 +27,22 @@ class PVTDataInput(BaseModel):
     rs: float = Field(..., ge=0, description="Solution GOR (scf/stb)")
 
 
+class AquiferConfigInput(BaseModel):
+    """Optional aquifer model configuration."""
+    model: Literal["none", "pot", "fetkovich", "carter_tracy", "veh"] = Field(
+        default="none", description="Aquifer model type"
+    )
+    k: float = Field(default=100.0, ge=0, description="Aquifer permeability (md)")
+    phi: float = Field(default=0.2, gt=0, le=1, description="Aquifer porosity (fraction)")
+    mu_w: float = Field(default=0.5, gt=0, description="Water viscosity (cp)")
+    ct: float = Field(default=6.0e-6, gt=0, description="Total compressibility (1/psi)")
+    re: float = Field(default=5000.0, gt=0, description="Reservoir outer radius (ft)")
+    ra: float = Field(default=50000.0, gt=0, description="Aquifer outer radius (ft)")
+    h: float = Field(default=100.0, gt=0, description="Net aquifer thickness (ft)")
+    theta: float = Field(default=360.0, gt=0, le=360, description="Encroachment angle (degrees)")
+    infinite: bool = Field(default=True, description="VEH: infinite vs finite aquifer")
+
+
 class MaterialBalanceCalculateRequest(BaseModel):
     """Stateless material balance calculation request."""
     pressure_history: list[PressureStepInput] = Field(..., min_length=3)
@@ -39,6 +56,7 @@ class MaterialBalanceCalculateRequest(BaseModel):
     swi: float = Field(default=0.2, ge=0, le=1, description="Initial water saturation")
     cf: float = Field(default=3.0e-6, ge=0, description="Formation compressibility (1/psi)")
     cw: float = Field(default=3.0e-6, ge=0, description="Water compressibility (1/psi)")
+    aquifer: AquiferConfigInput | None = Field(default=None, description="Optional aquifer model config")
 
 
 class MaterialBalanceCalculateResponse(BaseModel):
@@ -51,6 +69,7 @@ class MaterialBalanceCalculateResponse(BaseModel):
     drive_indices: dict
     plot_data: dict
     method: str
+    aquifer_model: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -73,6 +92,7 @@ class MaterialBalanceResponse(BaseModel):
     id: UUID
     well_id: UUID
     team_id: UUID
+    project_id: UUID | None = None
     name: str
     method: str
     inputs: dict

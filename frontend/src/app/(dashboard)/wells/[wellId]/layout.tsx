@@ -18,19 +18,23 @@ export default function WellDetailLayout({
   const { data, isLoading } = useWell(wellId);
   const well = data?.data;
 
-  const currentTab = pathname.includes("/material-balance")
-    ? "material-balance"
-    : pathname.includes("/well-test")
-      ? "well-test"
-      : pathname.includes("/production")
-        ? "production"
-        : pathname.includes("/dca")
-          ? "dca"
-          : pathname.includes("/pvt")
-            ? "pvt"
-            : pathname.includes("/import")
-              ? "import"
-              : "overview";
+  const currentTab = pathname.includes("/volumetrics")
+    ? "volumetrics"
+    : pathname.includes("/nodal")
+      ? "nodal"
+      : pathname.includes("/material-balance")
+        ? "material-balance"
+        : pathname.includes("/well-test")
+          ? "well-test"
+          : pathname.includes("/production")
+            ? "production"
+            : pathname.includes("/dca")
+              ? "dca"
+              : pathname.includes("/pvt")
+                ? "pvt"
+                : pathname.includes("/import")
+                  ? "import"
+                  : "overview";
 
   if (isLoading) {
     return (
@@ -58,6 +62,8 @@ export default function WellDetailLayout({
     { value: "pvt", label: "PVT", href: `/wells/${wellId}/pvt` },
     { value: "material-balance", label: "Material Balance", href: `/wells/${wellId}/material-balance` },
     { value: "well-test", label: "Well Test", href: `/wells/${wellId}/well-test` },
+    { value: "nodal", label: "Nodal Analysis", href: `/wells/${wellId}/nodal` },
+    { value: "volumetrics", label: "Volumetrics", href: `/wells/${wellId}/volumetrics` },
     { value: "import", label: "Import Data", href: `/wells/${wellId}/import` },
   ];
 

@@ -1,5 +1,20 @@
 # PetroFlow - Claude Code Project Instructions
 
+## Session Startup (REQUIRED)
+
+At the start of EVERY session, read these files to understand current state:
+1. **`PRD.md`** — Product Requirements Document (phases, features, architecture)
+2. **`plan.md`** — Development roadmap with phase status and recovery procedures
+3. **`scratchpad.md`** — Build log with what's been built, file counts, and where to resume
+4. **`tasks/todo.md`** — Active task tracker with checkable items
+5. **`tasks/lessons.md`** — Debugging insights and rules to prevent repeat mistakes
+
+These files are the source of truth. Update them as work progresses:
+- `scratchpad.md`: After completing any phase or significant feature
+- `plan.md`: When phase status changes (NOT STARTED → IN PROGRESS → COMPLETE)
+- `tasks/todo.md`: Mark items complete, add new items as discovered
+- `tasks/lessons.md`: After ANY correction from the user
+
 ## Workflow Orchestration
 
 ### 1. Plan Node Default

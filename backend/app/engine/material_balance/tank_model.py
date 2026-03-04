@@ -5,6 +5,10 @@ Provides a single entry-point (:class:`TankModel`) that runs both the
 Schilthuis general MBE and the Havlena-Odeh straight-line analysis,
 combines results, and returns pre-formatted data suitable for frontend
 charting.
+
+Optionally integrates aquifer models (Pot, Fetkovich, Carter-Tracy, VEH)
+to compute water influx We from aquifer properties instead of treating
+it as a residual.
 """
 
 from __future__ import annotations
@@ -22,12 +26,35 @@ from .schilthuis import (
 )
 from .havlena_odeh import HavlenaOdehAnalysis, HavlenaOdehResult
 
+from ..aquifer import (
+    AquiferResult,
+    PotAquifer,
+    Fetkovich,
+    CarterTracy,
+    VanEverdingenHurst,
+)
+
 logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
 # Input / Output data classes
 # ---------------------------------------------------------------------------
+
+@dataclass
+class AquiferConfig:
+    """Optional aquifer configuration for the material balance."""
+    model: str = "none"          # "none", "pot", "fetkovich", "carter_tracy", "veh"
+    k: float = 100.0             # Aquifer permeability (md)
+    phi: float = 0.2             # Aquifer porosity (fraction)
+    mu_w: float = 0.5            # Water viscosity (cp)
+    ct: float = 6.0e-6           # Total compressibility (1/psi)
+    re: float = 5000.0           # Reservoir outer radius (ft)
+    ra: float = 50000.0          # Aquifer outer radius (ft)
+    h: float = 100.0             # Net aquifer thickness (ft)
+    theta: float = 360.0         # Encroachment angle (degrees)
+    infinite: bool = True        # VEH: infinite vs finite aquifer
+
 
 @dataclass
 class MBEInputs:
@@ -43,6 +70,7 @@ class MBEInputs:
     swi: float = 0.2                    # Initial water saturation
     cf: float = 3.0e-6                  # Formation compressibility (1/psi)
     cw: float = 3.0e-6                  # Water compressibility (1/psi)
+    aquifer: AquiferConfig | None = None  # Optional aquifer model
 
 
 @dataclass
@@ -57,6 +85,7 @@ class MBEResult:
     drive_indices: dict                             # All drive indices
     schilthuis: SchilthiusResult | None = None
     havlena_odeh: HavlenaOdehResult | None = None
+    aquifer_result: AquiferResult | None = None     # Aquifer model output
     plot_data: dict = field(default_factory=dict)   # Pre-formatted for charts
 
 
@@ -106,6 +135,9 @@ class TankModel:
                 f"got '{method}'."
             )
 
+        # ---- Aquifer influx (if configured) ----------------------------
+        aquifer_result = self._compute_aquifer(inputs)
+
         # Determine m to pass to engines
         m_schilthuis = inputs.gas_cap_ratio if inputs.gas_cap_ratio is not None else 0.0
         m_havlena = inputs.gas_cap_ratio  # None triggers estimation
@@ -148,6 +180,10 @@ class TankModel:
             self._combine_results(sch_result, ho_result, inputs)
         )
 
+        # Override water influx with aquifer model output when available
+        if aquifer_result is not None:
+            water_influx = aquifer_result.We
+
         # OGIP: G = N * Rsi + (m * N * Boi) / Bgi
         ogip: float | None = None
         if N is not None:
@@ -160,6 +196,7 @@ class TankModel:
             sch=sch_result,
             ho=ho_result,
             N=N,
+            aquifer=aquifer_result,
         )
 
         return MBEResult(
@@ -171,12 +208,64 @@ class TankModel:
             drive_indices=drive_indices,
             schilthuis=sch_result,
             havlena_odeh=ho_result,
+            aquifer_result=aquifer_result,
             plot_data=plot_data,
         )
 
     # ------------------------------------------------------------------ #
     # Private helpers
     # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _compute_aquifer(inputs: MBEInputs) -> AquiferResult | None:
+        """Run aquifer model if configured, returns AquiferResult or None."""
+        aq = inputs.aquifer
+        if aq is None or aq.model == "none":
+            return None
+
+        # Build time and pressure arrays from pressure history
+        # Assume evenly spaced steps; use index as proxy for time in days
+        n = len(inputs.pressure_history)
+        pressures = [s.pressure for s in inputs.pressure_history]
+
+        # Time: assume 365-day intervals starting from 0
+        # (the aquifer calculation only needs relative time spacing)
+        times = [i * 365.0 for i in range(n)]
+
+        pi = inputs.initial_pressure
+        model_name = aq.model.lower().strip()
+
+        if model_name == "pot":
+            model = PotAquifer.from_geometry(
+                ct=aq.ct, phi=aq.phi, ra_ft=aq.ra, re_ft=aq.re,
+                h_ft=aq.h, theta_deg=aq.theta, pi=pi,
+            )
+            return model.calculate(times, pressures)
+
+        if model_name == "fetkovich":
+            model = Fetkovich(
+                k=aq.k, phi=aq.phi, mu_w=aq.mu_w, ct=aq.ct,
+                re=aq.re, ra=aq.ra, h=aq.h, theta=aq.theta, pi=pi,
+            )
+            return model.calculate(times, pressures)
+
+        if model_name == "carter_tracy":
+            model = CarterTracy(
+                k=aq.k, phi=aq.phi, mu_w=aq.mu_w, ct=aq.ct,
+                re=aq.re, ra=aq.ra, h=aq.h, theta=aq.theta, pi=pi,
+            )
+            return model.calculate(times, pressures)
+
+        if model_name == "veh":
+            model = VanEverdingenHurst(
+                k=aq.k, phi=aq.phi, mu_w=aq.mu_w, ct=aq.ct,
+                re=aq.re, ra=aq.ra, h=aq.h, theta=aq.theta, pi=pi,
+                infinite=aq.infinite,
+            )
+            return model.calculate(times, pressures)
+
+        logger.warning("Unknown aquifer model '%s', skipping", aq.model)
+        return None
 
     @staticmethod
     def _combine_results(
@@ -232,6 +321,7 @@ class TankModel:
         sch: SchilthiusResult | None,
         ho: HavlenaOdehResult | None,
         N: float | None,
+        aquifer: AquiferResult | None = None,
     ) -> dict:
         """Construct a dict of arrays ready for frontend charting.
 
@@ -311,5 +401,18 @@ class TankModel:
             }
         else:
             plot["drive_indices"] = {"labels": [], "values": []}
+
+        # Aquifer model overlay
+        if aquifer is not None:
+            pressures = [s.pressure for s in inputs.pressure_history]
+            times = [i * 365.0 for i in range(len(pressures))]
+            plot["aquifer"] = {
+                "times": times,
+                "We": aquifer.We,
+                "qw_rate": aquifer.qw_rate,
+                "p_aquifer": aquifer.p_aquifer,
+                "model": aquifer.model,
+                "pressures": pressures,
+            }
 
         return plot

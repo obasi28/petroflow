@@ -2,7 +2,9 @@ import { create } from "zustand";
 import type {
   MaterialBalanceCalculateRequest,
   MaterialBalanceCalculateResponse,
+  AquiferConfigInput,
 } from "@/types/material-balance";
+import { DEFAULT_AQUIFER_CONFIG } from "@/types/material-balance";
 
 /* ---------- Defaults ---------- */
 export const MB_DEFAULT_INPUTS: MaterialBalanceCalculateRequest = {
@@ -29,15 +31,18 @@ export const MB_DEFAULT_INPUTS: MaterialBalanceCalculateRequest = {
     { pressure: 3700, bo: 1.2100, bg: 0.00101, bw: 1.013, rs: 425 },
     { pressure: 3600, bo: 1.1990, bg: 0.00107, bw: 1.013, rs: 401 },
   ],
+  aquifer: null,
 };
 
 /* ---------- Per-well state slice ---------- */
 export interface MBWellState {
   inputs: MaterialBalanceCalculateRequest;
   result: MaterialBalanceCalculateResponse | null;
-  chartMode: "f_vs_et" | "campbell";
+  chartMode: "f_vs_et" | "campbell" | "aquifer";
   analysisName: string;
   autoLoaded: boolean;
+  projectPopulated: boolean;
+  aquiferConfig: AquiferConfigInput;
 }
 
 function defaultWellState(): MBWellState {
@@ -47,6 +52,8 @@ function defaultWellState(): MBWellState {
     chartMode: "f_vs_et",
     analysisName: "",
     autoLoaded: false,
+    projectPopulated: false,
+    aquiferConfig: { ...DEFAULT_AQUIFER_CONFIG },
   };
 }
 
@@ -59,6 +66,8 @@ interface MBStoreState {
   setChartMode: (wellId: string, mode: MBWellState["chartMode"]) => void;
   setAnalysisName: (wellId: string, name: string) => void;
   setAutoLoaded: (wellId: string) => void;
+  setProjectPopulated: (wellId: string) => void;
+  setAquiferConfig: (wellId: string, config: AquiferConfigInput) => void;
   resetWell: (wellId: string) => void;
 }
 
@@ -109,6 +118,25 @@ export const useMBStore = create<MBStoreState>((set, get) => ({
           ...(state.wells[wellId] ?? defaultWellState()),
           autoLoaded: true,
         },
+      },
+    })),
+
+  setProjectPopulated: (wellId) =>
+    set((state) => ({
+      wells: {
+        ...state.wells,
+        [wellId]: {
+          ...(state.wells[wellId] ?? defaultWellState()),
+          projectPopulated: true,
+        },
+      },
+    })),
+
+  setAquiferConfig: (wellId, aquiferConfig) =>
+    set((state) => ({
+      wells: {
+        ...state.wells,
+        [wellId]: { ...(state.wells[wellId] ?? defaultWellState()), aquiferConfig },
       },
     })),
 
